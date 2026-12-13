@@ -14,6 +14,7 @@ Property listing scrape prototypes (e.g. DDProperty-style modules).
 - `scrape_property_listings.py` (runner; exits 1 when a listing type fails or nothing is parsed)
 - `property/ddproperty_scraper.py` (Bangkok condo-rent adapter, no CLI of its own)
 - `python -m property.coagent posts.txt` (co-agent matching: rooms and tenant requests from agent posts, below)
+- `uvicorn --factory property.coagent.line_bot:create_app` (the same matching as a LINE OA chat bot, below)
 
 ## Stack
 
@@ -68,6 +69,30 @@ uv run python -m property.coagent tests/fixtures/coagent_posts.txt --json   # sa
 ```
 
 Tests: `tests/test_coagent.py`, with sample posts in `tests/fixtures/coagent_posts.txt` (made up).
+
+### LINE OA bot
+
+An agent adds the OA as a friend and sends posts in a one-to-one chat. Each post
+is saved for that agent only and answered at once with the best rooms (for a
+tenant request) or the clients it fits (for a room). Commands: `ห้องทั้งหมด`,
+`ลูกค้าทั้งหมด`, `จับคู่ #12`, `ลบ #12`, `ลบทั้งหมด ยืนยัน`, `วิธีใช้`. A post
+starting with `ห้อง:` or `ลูกค้า:` fixes a wrong guess.
+
+- Group chats are ignored: the bot never reads posts the agent did not send it.
+- Posts are kept in SQLite (`COAGENT_DB`, default `coagent.db`), redacted, per
+  LINE user, and deleted after `COAGENT_KEEP_DAYS` (default 60).
+- Replies only (free); the bot never pushes messages, so it uses no LINE quota.
+- The webhook rejects any request without a valid `x-line-signature`.
+
+```bash
+LINE_CHANNEL_SECRET=... LINE_CHANNEL_ACCESS_TOKEN=... COAGENT_DB=/data/coagent.db \
+  uv run uvicorn --factory property.coagent.line_bot:create_app --host 0.0.0.0 --port 8000
+```
+
+Set the webhook URL in the LINE Developers console to `https://<host>/webhook`,
+turn on "Use webhook" and turn off auto-reply messages. `Dockerfile.coagent`
+builds the same server; mount a volume at `/data` so posts survive a restart.
+Tests: `tests/test_coagent_line.py`.
 
 ## Crawling behaviour (honest)
 

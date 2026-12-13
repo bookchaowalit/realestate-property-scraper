@@ -100,6 +100,9 @@ def test_pets():
     assert parse_pets("เลี้ยงสัตว์ได้") is True
     assert parse_pets("pet friendly") is True
     assert parse_pets("มีน้องแมว 1 ตัว") is True
+    assert parse_pets("ลูกค้ามีแมว") is True
+    assert parse_pets("เลี้ยงหมาเล็ก 1 ตัว") is True
+    assert parse_pets("ห้ามเลี้ยงแมว") is False
     assert parse_pets("ห้ามเลี้ยงสัตว์") is False
     assert parse_pets("ไม่รับสัตว์เลี้ยง") is False  # contains รับสัตว์เลี้ยง, still a no
     assert parse_pets("No pets") is False

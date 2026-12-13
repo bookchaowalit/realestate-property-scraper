@@ -14,6 +14,8 @@ dependencies = [
     "certifi>=2026.10.19",  # PYSEC-2026-4320 / GHSA-6q48-6c7w-9gw2 (via httpx)
     # Error reporting for runs (property/observability.py); off without SENTRY_DSN.
     "sentry-sdk>=2.72,<3",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
