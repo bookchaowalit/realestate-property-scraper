@@ -13,6 +13,7 @@ Property listing scrape prototypes (e.g. DDProperty-style modules).
 
 - `scrape_property_listings.py` (runner; exits 1 when a listing type fails or nothing is parsed)
 - `property/ddproperty_scraper.py` (Bangkok condo-rent adapter, no CLI of its own)
+- `python -m property.coagent posts.txt` (co-agent matching: rooms and tenant requests from agent posts, below)
 
 ## Stack
 
@@ -41,6 +42,32 @@ trailing slash or `utm_*`/`fbclid`/`gclid`-style tracking parameters), so the
 same listing reached via different links keeps one history. All CSVs are
 written atomically (`property/atomic_io.py`: temp file + fsync +
 `os.replace`); `--alert-drop-pct` must be in (0, 100].
+
+## Co-agent matching (`property/coagent/`)
+
+Agents in LINE OpenChat and Facebook groups post rooms for rent and what their
+tenants want, in Thai and English. This module reads those posts and ranks the
+rooms for each tenant request, with reasons in Thai.
+
+- **Input is text an agent chose to share** (forwarded or pasted), one file with
+  each post separated by a line holding only `---`. Nothing here fetches posts
+  from a platform.
+- **Rules only, no model call:** price (`15,000 บาท`, `45k/month`, `งบ 12-15k`,
+  `1.5หมื่น`; deposits skipped), size, floor, bedrooms (studio = 0), pets,
+  building name and about 40 Bangkok areas and stations.
+- **Matching** leaves a room out only when a stated fact rules it out (over
+  budget by more than 5%, too few bedrooms, too small, no pets for a pet owner,
+  another area). A fact the post did not give becomes a question to ask
+  (`ไม่ระบุราคา ต้องถาม`).
+- **Privacy (PDPA):** phone numbers and LINE IDs are replaced before a post is
+  kept or shown (`[เบอร์ถูกซ่อน]`, `[ไลน์ถูกซ่อน]`).
+
+```bash
+uv run python -m property.coagent tests/fixtures/coagent_posts.txt          # report in Thai
+uv run python -m property.coagent tests/fixtures/coagent_posts.txt --json   # same data as JSON
+```
+
+Tests: `tests/test_coagent.py`, with sample posts in `tests/fixtures/coagent_posts.txt` (made up).
 
 ## Crawling behaviour (honest)
 

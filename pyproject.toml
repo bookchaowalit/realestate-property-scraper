@@ -40,7 +40,7 @@ warn_unused_configs = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["property.observability"]
+module = ["property.observability", "property.coagent.*"]
 disallow_any_generics = true
 disallow_untyped_calls = true
 disallow_untyped_defs = true
