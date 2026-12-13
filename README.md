@@ -75,7 +75,8 @@ Tests: `tests/test_coagent.py`, with sample posts in `tests/fixtures/coagent_pos
 An agent adds the OA as a friend and sends posts in a one-to-one chat. Each post
 is saved for that agent only and answered at once with the best rooms (for a
 tenant request) or the clients it fits (for a room). Commands: `ห้องทั้งหมด`,
-`ลูกค้าทั้งหมด`, `จับคู่ #12`, `ลบ #12`, `ลบทั้งหมด ยืนยัน`, `วิธีใช้`. A post
+`ลูกค้าทั้งหมด`, `จับคู่ล่าสุด`, `จับคู่ #12`, `ดู #12`, `ลบ #12`,
+`ลบทั้งหมด ยืนยัน`, `วิธีใช้`; a picture of a post works too. A post
 starting with `ห้อง:` or `ลูกค้า:` fixes a wrong guess.
 
 - Group chats are ignored: the bot never reads posts the agent did not send it.
@@ -92,7 +93,25 @@ LINE_CHANNEL_SECRET=... LINE_CHANNEL_ACCESS_TOKEN=... COAGENT_DB=/data/coagent.d
 Set the webhook URL in the LINE Developers console to `https://<host>/webhook`,
 turn on "Use webhook" and turn off auto-reply messages. `Dockerfile.coagent`
 builds the same server; mount a volume at `/data` so posts survive a restart.
-Tests: `tests/test_coagent_line.py`.
+What it uses from LINE: Flex cards (the post and each match, with buttons),
+Quick Reply buttons (send a picture from the camera or album, main commands),
+postbacks from card buttons and the rich menu, the loading dots while the AI
+reads, a sticker and welcome card on follow, and the rich menu below the chat.
+
+AI (optional, `OPENAI_API_KEY`): pictures of posts, and text the rules cannot
+read (no type, or no price/budget or place), go to an OpenAI model
+(`COAGENT_AI_MODEL`, default `gpt-5.4-mini`) with a strict JSON schema.
+Text is redacted before it is sent, the request asks OpenAI not to store it,
+and the rules run again over a picture's transcription because they read
+figures more reliably. At most `COAGENT_AI_DAILY_LIMIT` calls a day (300).
+
+Rich menu: `property/coagent/assets/richmenu.png` is drawn by
+`python -m property.coagent.richmenu draw ...` (Pillow, Thai fonts) and put
+live with `python -m property.coagent.richmenu install <png>` (needs
+`LINE_CHANNEL_ACCESS_TOKEN`; replaces the old menu).
+
+Tests: `tests/test_coagent_line.py`, `tests/test_coagent_line_webhook.py`,
+`tests/test_coagent_ai.py`, `tests/test_coagent_richmenu.py`.
 
 ## Crawling behaviour (honest)
 

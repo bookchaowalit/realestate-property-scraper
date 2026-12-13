@@ -232,6 +232,9 @@ def _english_pattern(words: tuple[str, ...]) -> re.Pattern[str] | None:
     )
 
 
+# Canonical area names, the only values the AI may answer with.
+AREA_NAMES: tuple[str, ...] = tuple(sorted(_AREAS))
+
 _AREA_PATTERNS = {
     name: _english_pattern(english) for name, (_thai, english) in _AREAS.items()
 }
