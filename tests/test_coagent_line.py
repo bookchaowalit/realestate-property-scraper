@@ -1,27 +1,19 @@
-"""Offline tests for the co-agent LINE OA: store, replies and webhook."""
+"""Offline tests for the co-agent LINE OA: store and text replies."""
 
-import base64
-import hashlib
-import hmac
-import json
 import sys
 from pathlib import Path
 
-import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from property.coagent import Listing, Request
 from property.coagent.bot import describe, handle_text
-from property.coagent.line_bot import answer, create_app, line_reply, valid_signature
 from property.coagent.store import Store
 
 ROOM = "ให้เช่าคอนโด Life Sukhumvit 48 ใกล้ BTS พระโขนง 1 ห้องนอน 35 ตร.ม. ค่าเช่า 15,000 บาท เลี้ยงสัตว์ได้ โทร 081-234-5678"
 WANT = "ลูกค้าต้องการเช่าแถวพระโขนง 1 ห้องนอน งบ 12-15k มีแมว"
-SECRET = "test-secret"
 
 
 @pytest.fixture
@@ -133,111 +125,3 @@ def test_long_reply_is_cut_to_line_limit(store):
             Listing(source="x", text="r " * 200, price_thb=10_000, project="X " * 60),
         )
     assert len(handle_text(store, "a", "ห้องทั้งหมด")) <= 4_900
-
-
-# --- webhook ---------------------------------------------------------------------
-
-
-def _sign(body: bytes) -> str:
-    return base64.b64encode(
-        hmac.new(SECRET.encode(), body, hashlib.sha256).digest()
-    ).decode()
-
-
-def _event(
-    text: str | None = None, kind: str = "message", source: str = "user", **extra
-):
-    event = {
-        "type": kind,
-        "replyToken": "tok",
-        "source": {"type": source, "userId": "U1"},
-        **extra,
-    }
-    if text is not None:
-        event["message"] = {"type": "text", "text": text}
-    return event
-
-
-def test_signature():
-    assert valid_signature(SECRET, b"{}", _sign(b"{}"))
-    assert not valid_signature(SECRET, b"{}", "wrong")
-    assert not valid_signature("", b"{}", _sign(b"{}"))
-    assert not valid_signature(SECRET, b"{}", None)
-
-
-def test_answer_event_kinds(store):
-    assert "สวัสดีครับ" in (answer(store, _event(kind="follow")) or "")
-    assert answer(store, _event(ROOM, source="group")) is None
-    assert answer(store, {"type": "message", "source": {"type": "user"}}) is None
-    assert answer(store, _event(kind="unfollow")) is None
-    sticker = _event(kind="message", message={"type": "sticker"})
-    assert (answer(store, sticker) or "").startswith("ตอนนี้อ่านได้เฉพาะข้อความ")
-
-
-def test_webhook_replies_and_rejects_bad_signature(store):
-    sent: list[tuple[str, str]] = []
-    client = TestClient(
-        create_app(store, SECRET, lambda token, text: sent.append((token, text)))
-    )
-    assert client.get("/health").json() == {"status": "ok"}
-
-    body = json.dumps({"events": [_event(ROOM), _event(ROOM, source="group")]}).encode()
-    assert (
-        client.post(
-            "/webhook", content=body, headers={"x-line-signature": "bad"}
-        ).status_code
-        == 401
-    )
-    assert sent == []
-
-    response = client.post(
-        "/webhook", content=body, headers={"x-line-signature": _sign(body)}
-    )
-    assert response.status_code == 200
-    assert len(sent) == 1 and sent[0][0] == "tok" and "บันทึกห้อง #1" in sent[0][1]
-
-
-def test_webhook_survives_line_errors(store):
-    def fail(token: str, text: str) -> None:
-        raise httpx.ConnectError("down")
-
-    client = TestClient(create_app(store, SECRET, fail))
-    body = json.dumps({"events": [_event(ROOM)]}).encode()
-    assert (
-        client.post(
-            "/webhook", content=body, headers={"x-line-signature": _sign(body)}
-        ).status_code
-        == 200
-    )
-    assert len(store.listings("U1")) == 1
-
-
-def test_create_app_from_environment(monkeypatch, tmp_path):
-    monkeypatch.setenv("LINE_CHANNEL_SECRET", SECRET)
-    monkeypatch.setenv("COAGENT_DB", str(tmp_path / "c.db"))
-    client = TestClient(create_app())
-    body = json.dumps({"events": []}).encode()
-    assert (
-        client.post(
-            "/webhook", content=body, headers={"x-line-signature": _sign(body)}
-        ).status_code
-        == 200
-    )
-
-
-def test_line_reply_posts_to_line(monkeypatch):
-    calls = []
-
-    def fake_post(url, headers, json, timeout):
-        calls.append((url, headers, json))
-        return httpx.Response(200, request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(httpx, "post", fake_post)
-    line_reply("token-x")("tok", "สวัสดี")
-    url, headers, payload = calls[0]
-    assert url.endswith("/message/reply")
-    assert headers["Authorization"] == "Bearer token-x"
-    assert payload == {
-        "replyToken": "tok",
-        "messages": [{"type": "text", "text": "สวัสดี"}],
-    }

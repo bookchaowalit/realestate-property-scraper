@@ -19,7 +19,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=7", "ruff==0.16.9", "mypy==2.4.0"]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=7",
+    "ruff==0.16.9",
+    "mypy==2.4.0",
+    "pillow>=11",
+]
 
 [tool.uv]
 # Scripts and modules run from the checkout (pytest.ini puts the root on sys.path); nothing is built.
