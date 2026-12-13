@@ -1,0 +1,11 @@
+# LINE OA webhook for co-agent matching (property/coagent/line_bot.py).
+FROM python:3.11-slim
+WORKDIR /srv
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY property ./property
+RUN useradd --system --uid 10001 --no-create-home coagent \
+    && mkdir /data && chown coagent /data
+USER coagent
+ENV PORT=8000 COAGENT_DB=/data/coagent.db
+CMD ["sh", "-c", "uvicorn --factory property.coagent.line_bot:create_app --host 0.0.0.0 --port ${PORT}"]
