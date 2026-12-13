@@ -88,7 +88,7 @@ def test_another_agents_posts_never_match(store):
 def test_commands(store):
     assert "คำสั่ง:" in handle_text(store, "a", "วิธีใช้")
     assert "60 วัน" in handle_text(store, "a", "help")
-    assert handle_text(store, "a", "ห้องทั้งหมด") == "ยังไม่มีห้องที่บันทึกไว้"
+    assert handle_text(store, "a", "ห้องทั้งหมด").startswith("ยังไม่มีห้องที่บันทึกไว้ วางโพสต์ห้อง")
     handle_text(store, "a", ROOM)
     handle_text(store, "a", WANT)
     assert handle_text(store, "a", "ห้องทั้งหมด").startswith("ห้องที่บันทึกไว้ 1 รายการ")
@@ -108,7 +108,10 @@ def test_room_with_no_client_yet_via_match_command(store):
 
 
 def test_forced_kind_and_unreadable(store):
-    assert handle_text(store, "a", "สวัสดีครับ").startswith("อ่านไม่ออก")
+    assert handle_text(store, "a", ".").startswith("ส่งโพสต์ห้องเช่า")
+    assert "คำสั่ง:" in handle_text(store, "a", "สวัสดีครับ")
+    long_chat = "วันนี้อากาศดีมากเลยนะครับ ไปเที่ยวไหนกันดี"
+    assert handle_text(store, "a", long_chat).startswith("อ่านไม่ออก")
     reply = handle_text(store, "a", "ลูกค้า: อ่อนนุช 10,000")
     assert reply.startswith("บันทึกความต้องการ #1: งบไม่เกิน 10,000 บาท · on nut")
     reply = handle_text(store, "a", "ห้อง: สวยมาก")

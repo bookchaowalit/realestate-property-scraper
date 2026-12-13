@@ -131,7 +131,7 @@ def _saved_reply(store: Store, owner: str, post: Post) -> str:
 
 def _list(posts: Sequence[Post], noun: str) -> str:
     if not posts:
-        return f"ยังไม่มี{noun}ที่บันทึกไว้"
+        return f"ยังไม่มี{noun}ที่บันทึกไว้ วางโพสต์{noun}ทั้งข้อความส่งมาได้เลย"
     latest = posts[-LIST_LIMIT:][::-1]
     lines = [f"{noun}ที่บันทึกไว้ {len(posts)} รายการ (ล่าสุดก่อน):"]
     lines += [f"{p.source} {describe(p)}" for p in latest]
@@ -184,6 +184,11 @@ def handle_text(store: Store, owner: str, text: str) -> str:
         message = message[forced.end() :]
     parsed = parse_post(message, "#new", kind)
     if parsed is None:
+        if len(message) < 15:
+            # A short word or a dot is a greeting or a test, not a post: show how to use the bot.
+            return "ส่งโพสต์ห้องเช่าหรือโพสต์ลูกค้าหาห้องมาทั้งข้อความได้เลย\n\n" + HELP.format(
+                days=store.keep_seconds // 86_400
+            )
         return (
             "อ่านไม่ออกว่าเป็นห้องว่างหรือความต้องการลูกค้า "
             "ส่งใหม่โดยขึ้นต้นว่า ห้อง: หรือ ลูกค้า: (พิมพ์ วิธีใช้ เพื่อดูคำสั่ง)"
