@@ -19,6 +19,7 @@ from property.coagent import line_bot
 from property.coagent.line_bot import create_app
 from property.coagent.store import Store
 
+REAL_INIT = sentry_sdk.init
 SECRET = "test-secret"
 NAME = "Somchai Jaidee"
 PHONE = "081-234-5678"
@@ -54,9 +55,8 @@ class BrokenLine:
 @pytest.fixture
 def transport(monkeypatch):
     memory = MemoryTransport()
-    real_init = sentry_sdk.init
     monkeypatch.setattr(
-        sentry_sdk, "init", lambda **kwargs: real_init(transport=memory, **kwargs)
+        sentry_sdk, "init", lambda **kwargs: REAL_INIT(transport=memory, **kwargs)
     )
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -122,6 +122,42 @@ def test_uncaught_crash_is_reported_without_user_data(transport, monkeypatch):
     (event,) = transport.events
     assert event["exception"]["values"][-1]["type"] == "JSONDecodeError"
     _assert_private(transport)
+
+
+def test_sampled_upstream_trace_sends_no_transaction(transport, monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
+    app = create_app(Store(":memory:"), SECRET, BrokenLine())
+    response = TestClient(app).get(
+        "/health",
+        params={"q": PHONE},
+        headers={"sentry-trace": f"{'a' * 32}-{'b' * 16}-1"},
+    )
+    assert response.status_code == 200
+    sentry_sdk.flush()
+    items = [item.type for envelope in transport.envelopes for item in envelope.items]
+    assert "transaction" not in items and "span" not in items
+    _assert_private(transport)
+
+
+def test_invalid_dsn_leaves_the_bot_running(transport, monkeypatch, caplog):
+    # The SDK's own transport is what parses the DSN, so use the unpatched init.
+    monkeypatch.setattr(sentry_sdk, "init", REAL_INIT)
+    monkeypatch.setenv("SENTRY_DSN", "not-a-dsn-private")
+    assert _post(_body()).status_code == 200
+    assert not sentry_sdk.is_initialized()
+    assert "SENTRY_DSN is not valid" in caplog.text
+    assert "not-a-dsn-private" not in caplog.text
+
+
+def test_reports_are_flushed_at_shutdown_only(transport, monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
+    flushed = []
+    monkeypatch.setattr(sentry_sdk, "flush", lambda timeout=None: flushed.append(1))
+    _post(_body())  # reports one failed reply
+    assert len(transport.events) == 1 and flushed == []
+    with TestClient(create_app(Store(":memory:"), SECRET, BrokenLine())):
+        assert flushed == []
+    assert flushed == [1]
 
 
 def test_without_dsn_the_bot_works_and_sends_nothing(transport, monkeypatch):

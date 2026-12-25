@@ -23,6 +23,8 @@ import hmac
 import json
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any, Protocol
 from urllib.parse import parse_qs
 
@@ -190,7 +192,16 @@ def create_app(
     )
     api: Line = line or LineApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", ""))
     reader = ai or _ai_from_environment()
-    app = FastAPI(title="co-agent matcher", docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        if sentry is not None:
+            sentry.flush(timeout=5)  # reports still queued when the server stops
+
+    app = FastAPI(
+        title="co-agent matcher", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
 
     def handle(events: list[dict[str, Any]]) -> None:
         failures: list[dict[str, str]] = []
@@ -211,8 +222,8 @@ def create_app(
                     failures.append(
                         {"job": "line_reply", "error": type(error).__name__}
                     )
-        # After the loop: sending may wait, and a reply token soon expires.
-        report_failures(sentry, failures)
+        # No flush: waiting for Sentry here would hold a worker other replies need.
+        report_failures(sentry, failures, flush=False)
 
     @app.get("/health")
     def health() -> dict[str, str]:

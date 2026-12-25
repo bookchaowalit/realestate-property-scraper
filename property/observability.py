@@ -20,12 +20,15 @@ an event or a breadcrumb: init installs the logging integration with every level
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from collections.abc import Iterable, Mapping
 from importlib import import_module
 from types import ModuleType
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 _DROPPED_EVENT_KEYS = (
     "request",
@@ -81,29 +84,38 @@ def init_sentry(component: str) -> ModuleType | None:
         logging_module = import_module("sentry_sdk.integrations.logging")
     except ImportError:
         return None
-    sdk.init(
-        dsn=dsn,
-        environment=os.environ.get("SENTRY_ENVIRONMENT", "local"),
-        send_default_pii=False,
-        include_local_variables=False,
-        max_request_body_size="never",
-        before_send=scrub_event,
-        traces_sample_rate=0.0,
-        # No log record becomes an event, a breadcrumb or a Sentry log.
-        integrations=[
-            logging_module.LoggingIntegration(
-                level=None, event_level=None, sentry_logs_level=None
-            )
-        ],
-    )
+    try:
+        sdk.init(
+            dsn=dsn,
+            environment=os.environ.get("SENTRY_ENVIRONMENT", "local"),
+            send_default_pii=False,
+            include_local_variables=False,
+            max_request_body_size="never",
+            before_send=scrub_event,
+            # None, not 0.0: with a rate set, a request carrying a sampled trace header
+            # still sends a transaction (URL, query string), which skips before_send.
+            traces_sample_rate=None,
+            # No log record becomes an event, a breadcrumb or a Sentry log.
+            integrations=[
+                logging_module.LoggingIntegration(
+                    level=None, event_level=None, sentry_logs_level=None
+                )
+            ],
+        )
+    except ValueError:  # BadDsn; its text can hold the DSN, so it is not logged
+        log.warning("SENTRY_DSN is not valid: error reporting is off")
+        return None
     sdk.set_tag("component", component)
     return sdk
 
 
 def report_failures(
-    sdk: ModuleType | None, results: Iterable[Mapping[str, Any]]
+    sdk: ModuleType | None, results: Iterable[Mapping[str, Any]], flush: bool = True
 ) -> int:
-    """Send one ``error`` event per result row with an ``error`` key; return how many."""
+    """Send one ``error`` event per result row with an ``error`` key; return how many.
+
+    ``flush`` waits for delivery, for a run about to exit; a server passes ``False``.
+    """
     if sdk is None:
         return 0
     sent = 0
@@ -115,6 +127,6 @@ def report_failures(
             f"job {result.get('job', '?')} failed: {error}", level="error"
         )
         sent += 1
-    if sent:
+    if sent and flush:
         sdk.flush(timeout=5)
     return sent
