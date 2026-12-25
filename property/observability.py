@@ -1,9 +1,10 @@
-"""Opt-in Sentry for scheduled runs.
+"""Opt-in Sentry for scheduled runs and the co-agent LINE bot.
 
 Off unless ``SENTRY_DSN`` is set and ``sentry_sdk`` is importable. The runner isolates
 each listing type and records a failure (exit code 1) instead of raising, so without this a
 failing scheduled run only shows up in the cron log. :func:`report_failures` sends one
-event per failed type carrying only its name and the exception class.
+event per failed type carrying only its name and the exception class. The bot
+(``property.coagent.line_bot``) reports a failed event or reply the same way.
 
 ``sentry_sdk.init`` also installs the excepthook, so an uncaught crash is reported too.
 Such an event must not carry page content, listing data, tokens or personal data, so

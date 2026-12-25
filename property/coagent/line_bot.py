@@ -10,6 +10,9 @@ It answers text, pictures, stickers, the rich menu and card buttons (postbacks),
 shows LINE's loading dots while the AI reads, and replies with Flex cards and
 Quick Reply buttons (``line_ui``). Events are handled after LINE gets its 200,
 so a slow AI call never makes LINE retry.
+
+With ``SENTRY_DSN`` set, a failed event or reply is reported by exception class
+only (``property.observability``); the agent's text is never sent.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from property.coagent.bot import Reply, merge, respond, save_post
 from property.coagent.models import Listing, PostKind
 from property.coagent.parse import parse_post
 from property.coagent.store import Store
+from property.observability import init_sentry, report_failures
 
 log = logging.getLogger(__name__)
 API = "https://api.line.me/v2/bot"
@@ -177,6 +181,8 @@ def create_app(
     line: Line | None = None,
     ai: PostReader | None = None,
 ) -> FastAPI:
+    # First, so a crash while starting up is reported too.
+    sentry = init_sentry("coagent_line_bot")
     secret = os.environ.get("LINE_CHANNEL_SECRET", "") if secret is None else secret
     db = store or Store(
         os.environ.get("COAGENT_DB", "coagent.db"),
@@ -187,19 +193,26 @@ def create_app(
     app = FastAPI(title="co-agent matcher", docs_url=None, redoc_url=None)
 
     def handle(events: list[dict[str, Any]]) -> None:
+        failures: list[dict[str, str]] = []
         for event in events:
             try:
                 messages = answer(db, event, api, reader)
             except Exception as error:  # one bad event must not drop the others
                 log.warning("event failed: %s", type(error).__name__)
+                failures.append({"job": "line_event", "error": type(error).__name__})
                 continue
             token = event.get("replyToken")
             if messages and token:
                 try:
                     api.reply(token, messages)
-                except httpx.HTTPError:
+                except httpx.HTTPError as error:
                     # Never log the text: it is an agent's post.
                     log.warning("LINE reply failed for one event")
+                    failures.append(
+                        {"job": "line_reply", "error": type(error).__name__}
+                    )
+        # After the loop: sending may wait, and a reply token soon expires.
+        report_failures(sentry, failures)
 
     @app.get("/health")
     def health() -> dict[str, str]:

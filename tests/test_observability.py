@@ -191,7 +191,8 @@ def test_sentry_stays_off_without_the_logging_integration(sentry, monkeypatch):
     # Fail closed: if log capture cannot be turned off, do not initialise at all.
     from property.observability import init_sentry
 
-    monkeypatch.delitem(sys.modules, "sentry_sdk.integrations.logging")
+    # None makes the import fail even when another test has loaded the real SDK.
+    monkeypatch.setitem(sys.modules, "sentry_sdk.integrations.logging", None)
     monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
     assert init_sentry("test") is None
     assert sentry.init_kwargs is None
