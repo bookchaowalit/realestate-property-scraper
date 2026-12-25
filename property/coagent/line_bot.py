@@ -10,6 +10,9 @@ It answers text, pictures, stickers, the rich menu and card buttons (postbacks),
 shows LINE's loading dots while the AI reads, and replies with Flex cards and
 Quick Reply buttons (``line_ui``). Events are handled after LINE gets its 200,
 so a slow AI call never makes LINE retry.
+
+With ``SENTRY_DSN`` set, a failed event or reply is reported by exception class
+only (``property.observability``); the agent's text is never sent.
 """
 
 from __future__ import annotations
@@ -20,6 +23,8 @@ import hmac
 import json
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any, Protocol
 from urllib.parse import parse_qs
 
@@ -32,6 +37,7 @@ from property.coagent.bot import Reply, merge, respond, save_post
 from property.coagent.models import Listing, PostKind
 from property.coagent.parse import parse_post
 from property.coagent.store import Store
+from property.observability import init_sentry, report_failures
 
 log = logging.getLogger(__name__)
 API = "https://api.line.me/v2/bot"
@@ -177,6 +183,8 @@ def create_app(
     line: Line | None = None,
     ai: PostReader | None = None,
 ) -> FastAPI:
+    # First, so a crash while starting up is reported too.
+    sentry = init_sentry("coagent_line_bot")
     secret = os.environ.get("LINE_CHANNEL_SECRET", "") if secret is None else secret
     db = store or Store(
         os.environ.get("COAGENT_DB", "coagent.db"),
@@ -184,7 +192,21 @@ def create_app(
     )
     api: Line = line or LineApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", ""))
     reader = ai or _ai_from_environment()
-    app = FastAPI(title="co-agent matcher", docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        if sentry is not None:
+            sentry.flush(timeout=5)  # reports still queued when the server stops
+
+    app = FastAPI(
+        title="co-agent matcher", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
+
+    def report(job: str, error: Exception) -> None:
+        # No flush: waiting for Sentry here would hold a worker other replies need.
+        failure = {"job": job, "error": type(error).__name__}
+        report_failures(sentry, [failure], flush=False)
 
     def handle(events: list[dict[str, Any]]) -> None:
         for event in events:
@@ -192,14 +214,16 @@ def create_app(
                 messages = answer(db, event, api, reader)
             except Exception as error:  # one bad event must not drop the others
                 log.warning("event failed: %s", type(error).__name__)
+                report("line_event", error)
                 continue
             token = event.get("replyToken")
             if messages and token:
                 try:
                     api.reply(token, messages)
-                except httpx.HTTPError:
+                except httpx.HTTPError as error:
                     # Never log the text: it is an agent's post.
                     log.warning("LINE reply failed for one event")
+                    report("line_reply", error)
 
     @app.get("/health")
     def health() -> dict[str, str]:
