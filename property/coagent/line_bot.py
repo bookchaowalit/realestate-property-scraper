@@ -203,14 +203,18 @@ def create_app(
         title="co-agent matcher", docs_url=None, redoc_url=None, lifespan=lifespan
     )
 
+    def report(job: str, error: Exception) -> None:
+        # No flush: waiting for Sentry here would hold a worker other replies need.
+        failure = {"job": job, "error": type(error).__name__}
+        report_failures(sentry, [failure], flush=False)
+
     def handle(events: list[dict[str, Any]]) -> None:
-        failures: list[dict[str, str]] = []
         for event in events:
             try:
                 messages = answer(db, event, api, reader)
             except Exception as error:  # one bad event must not drop the others
                 log.warning("event failed: %s", type(error).__name__)
-                failures.append({"job": "line_event", "error": type(error).__name__})
+                report("line_event", error)
                 continue
             token = event.get("replyToken")
             if messages and token:
@@ -219,11 +223,7 @@ def create_app(
                 except httpx.HTTPError as error:
                     # Never log the text: it is an agent's post.
                     log.warning("LINE reply failed for one event")
-                    failures.append(
-                        {"job": "line_reply", "error": type(error).__name__}
-                    )
-        # No flush: waiting for Sentry here would hold a worker other replies need.
-        report_failures(sentry, failures, flush=False)
+                    report("line_reply", error)
 
     @app.get("/health")
     def health() -> dict[str, str]:

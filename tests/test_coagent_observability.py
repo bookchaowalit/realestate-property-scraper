@@ -116,6 +116,22 @@ def test_failed_event_is_reported_without_user_data(transport, monkeypatch):
     _assert_private(transport)
 
 
+def test_earlier_failure_is_reported_when_a_later_reply_crashes(transport, monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
+    errors = [httpx.ConnectError(TEXT), RuntimeError(TEXT)]
+
+    def reply(self, reply_token, messages):
+        raise errors.pop(0)
+
+    monkeypatch.setattr(BrokenLine, "reply", reply)
+    events = json.loads(_body())["events"] * 2
+    _post(json.dumps({"events": events}).encode())
+    reported, crash = transport.events
+    assert reported["message"] == "job line_reply failed: ConnectError"
+    assert crash["exception"]["values"][-1]["type"] == "RuntimeError"
+    _assert_private(transport)
+
+
 def test_uncaught_crash_is_reported_without_user_data(transport, monkeypatch):
     monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
     assert _post(_body()[:-1]).status_code == 500  # signed, but not valid JSON
