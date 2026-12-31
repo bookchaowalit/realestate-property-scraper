@@ -2,8 +2,10 @@
 
 Every row belongs to one LINE user (``owner``): an agent sees and matches only
 the posts they sent. Text is stored already redacted (no phone numbers or LINE
-IDs), and rows older than ``keep_days`` are deleted, because rooms and requests
-go stale and personal data should not be kept longer than it is useful (PDPA).
+IDs), and redacted again when read, because a post saved by an earlier version
+may hold a contact it missed. Rows older than ``keep_days`` are deleted, because
+rooms and requests go stale and personal data should not be kept longer than it
+is useful (PDPA).
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import time
 from dataclasses import asdict, replace
 
 from property.coagent.models import Listing, PostKind, Request
+from property.coagent.parse import redact
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS posts (
@@ -30,6 +33,12 @@ CREATE INDEX IF NOT EXISTS posts_owner_kind ON posts (owner, kind);
 Post = Listing | Request
 
 
+def _hide(post: Post) -> Post:
+    """Redact every free-text field."""
+    project = redact(post.project) if post.project else post.project
+    return replace(post, text=redact(post.text), project=project)
+
+
 def _dump(post: Post) -> str:
     data = asdict(post)
     del data["source"]
@@ -42,8 +51,8 @@ def _load(post_id: int, kind: str, raw: str) -> Post:
     data["areas"] = frozenset(data["areas"])
     source = f"#{post_id}"
     if kind == PostKind.LISTING.value:
-        return Listing(source=source, **data)
-    return Request(source=source, **data)
+        return _hide(Listing(source=source, **data))
+    return _hide(Request(source=source, **data))
 
 
 class Store:
@@ -58,15 +67,23 @@ class Store:
         """Save a post and return it with its number (``source`` = ``#<id>``)."""
         kind = PostKind.LISTING if isinstance(post, Listing) else PostKind.REQUEST
         now = time.time() if now is None else now
+        post = _hide(post)
+        self.purge(now)
         with self._lock, self._db:
-            self._db.execute(
-                "DELETE FROM posts WHERE created_at < ?", (now - self.keep_seconds,)
-            )
             cursor = self._db.execute(
                 "INSERT INTO posts (owner, kind, data, created_at) VALUES (?, ?, ?, ?)",
                 (owner, kind.value, _dump(post), now),
             )
         return replace(post, source=f"#{cursor.lastrowid}")
+
+    def purge(self, now: float | None = None) -> int:
+        """Delete posts older than ``keep_days``; returns how many went."""
+        now = time.time() if now is None else now
+        with self._lock, self._db:
+            cursor = self._db.execute(
+                "DELETE FROM posts WHERE created_at < ?", (now - self.keep_seconds,)
+            )
+        return cursor.rowcount
 
     def _select(self, owner: str, kind: PostKind) -> list[Post]:
         with self._lock:

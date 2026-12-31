@@ -14,12 +14,16 @@ so a slow AI call never makes LINE retry.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import logging
 import os
+import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from typing import Any, Protocol
 from urllib.parse import parse_qs
 
@@ -38,6 +42,7 @@ API = "https://api.line.me/v2/bot"
 REPLY_URL = f"{API}/message/reply"
 LOADING_URL = f"{API}/chat/loading/start"
 CONTENT_URL = "https://api-data.line.me/v2/bot/message/{id}/content"
+PURGE_SECONDS = 3_600.0  # how often posts past their keep time are deleted
 
 Messages = list[dict[str, Any]]
 
@@ -171,6 +176,16 @@ def _ai_from_environment() -> PostReader | None:
     )
 
 
+async def _purge_forever(store: Store) -> None:
+    """Delete old posts on time, even when no agent sends a new one."""
+    while True:
+        try:
+            await asyncio.to_thread(store.purge)
+        except sqlite3.Error as error:  # try again next round
+            log.warning("purge failed: %s", type(error).__name__)
+        await asyncio.sleep(PURGE_SECONDS)
+
+
 def create_app(
     store: Store | None = None,
     secret: str | None = None,
@@ -184,7 +199,18 @@ def create_app(
     )
     api: Line = line or LineApi(os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", ""))
     reader = ai or _ai_from_environment()
-    app = FastAPI(title="co-agent matcher", docs_url=None, redoc_url=None)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        task = asyncio.create_task(_purge_forever(db))
+        yield
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+    app = FastAPI(
+        title="co-agent matcher", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
 
     def handle(events: list[dict[str, Any]]) -> None:
         for event in events:
