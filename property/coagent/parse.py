@@ -14,17 +14,49 @@ from property.coagent.models import Listing, PostKind, Request
 
 # --- contact details (PDPA: never kept or shown) ---------------------------------
 
-_PHONE = re.compile(r"(?<!\d)(?:\+66[\s-]?|0)\d{1,2}[\s.-]?\d{3}[\s.-]?\d{3,4}(?!\d)")
-_LINE_ID = re.compile(
-    r"(?<![a-z])(?:line\s*id|line|ไอดีไลน์|ไลน์)\s*[:：]?\s*@?[a-z0-9._-]{3,}",
+# Up to three separators may sit between two digits. The last three digits are written
+# together, so a date or opening hours followed by a price is not taken for a number.
+_GAP = r"[\s.()–—-]{0,3}"
+_PHONE = re.compile(
+    r"(?<!\d)(?:"
+    rf"\+\s?\d{{1,3}}(?:{_GAP}\d){{4,9}}{_GAP}\d{{3}}|"  # +66 81..., other countries
+    rf"(?:[0๐]{_GAP}|66)[1-9๑-๙](?:{_GAP}\d){{4,5}}{_GAP}\d{{3}}|"
+    r"0\d(?P<sep>[ .-])\d\d(?:(?P=sep)\d\d){3}"  # written in pairs
+    r")(?!\d)"
+)
+_LINE_URL = re.compile(
+    r"(?:https?://)?(?<![a-z])(?:line\.(?:me|naver\.jp)|lin\.ee)/[^\s\u0e00-\u0e7f]+",
     re.IGNORECASE,
 )
+# "The Line" is a condo brand, so there it needs "ID" or a colon to count as a contact.
+_LINE_ID = re.compile(
+    r"(?:(?<![a-z])(?:(?<!the )line|line(?=\s*(?:id(?![a-z])|[:：=])))|ไลน์|ไอดี)"
+    r"(?:[^\w,\n]{0,6}(?:(?:id|oa|official|whats\s?app|wechat)(?![a-z])|"
+    r"ไอดี|ไลน์|ส่วนตัว|ได้เลย|ได้ที่|มาที่|ที่|คือ))*"
+    r"[^\w,\n]{0,6}\s*[a-z0-9._-]{3,}",
+    re.IGNORECASE,
+)
+_HANDLE = re.compile(r"(?<![\w.])@[a-z0-9][a-z0-9._-]{2,}", re.IGNORECASE)
+_NOT_HANDLE = re.compile(r"\d+k?|bts|mrt|arl", re.IGNORECASE)
+
+
+def _hide_handle(found: re.Match[str]) -> str:
+    """Hide a bare ``@name``, but keep "@Ratchada" (a place) and "@15000" (a price)."""
+    name = found.group(0)[1:].rstrip("._-")
+    if _NOT_HANDLE.fullmatch(name) or any(
+        p and p.fullmatch(name) for p in _AREA_PATTERNS.values()
+    ):
+        return found.group(0)
+    return "[ไลน์ถูกซ่อน]"
 
 
 def redact(text: str) -> str:
     """Hide phone numbers and LINE IDs, so a shown or stored post carries no contact."""
+    # Phones first: "Line: 081 234 5678" would otherwise lose only its first group.
+    text = _PHONE.sub("[เบอร์ถูกซ่อน]", text)
+    text = _LINE_URL.sub("[ไลน์ถูกซ่อน]", text)
     text = _LINE_ID.sub("[ไลน์ถูกซ่อน]", text)
-    return _PHONE.sub("[เบอร์ถูกซ่อน]", text)
+    return _HANDLE.sub(_hide_handle, text)
 
 
 # --- kind of post ----------------------------------------------------------------
@@ -303,7 +335,7 @@ def parse_post(
             size_sqm=parse_size(text),
             bedrooms=parse_bedrooms(text),
             floor=parse_floor(text),
-            project=parse_project(text),
+            project=parse_project(shown),
             areas=parse_areas(text),
             pets=parse_pets(text),
         )
@@ -315,7 +347,7 @@ def parse_post(
             budget_max_thb=money[1] if money else None,
             bedrooms=parse_bedrooms(text),
             size_min_sqm=parse_size(text),
-            project=parse_project(text),
+            project=parse_project(shown),
             areas=parse_areas(text),
             pets=parse_pets(text),
         )
