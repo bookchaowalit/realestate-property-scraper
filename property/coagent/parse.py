@@ -18,13 +18,15 @@ from property.coagent.models import Listing, PostKind, Request
 # together, so a date or opening hours followed by a price is not taken for a number.
 _GAP = r"[\s.()–—-]{0,3}"
 # "01.02.25 8500": a date (or its month and year) and then another number, no phone.
-_DATE = r"(?:0?[1-9][.-](?:0?[1-9]|1[0-2])|(?<=\d[.-])0[1-9])[.-](?:\d{4}|\d{2})\s+\d"
+_DATE = r"(?:0?[1-9][.-](?:0?[1-9]|1[0-2])|(?<=\d[.-])0[1-9])[.-](?:\d{4}|\d{2})\s[\s()–—-]*\d"
 # Other countries' numbers vary in length: stop where a Thai number starts after a space.
 _ABROAD_GAP = rf"(?!\s+0\d{{1,2}}[\s.-]?\d{{3}}[\s.-]?\d{{3,4}}(?!\d)){_GAP}"
 _PHONE = re.compile(
     r"(?<!\d)(?:"
     rf"(?:\+\s?66{_GAP}(?:0{_GAP})?|(?!{_DATE})[0๐]{_GAP}|66)"
     rf"[1-9๑-๙](?:{_GAP}\d){{4,5}}{_GAP}\d{{3}}|"
+    # 66 without "+" can be a soi (Sukhumvit 66), so the rest must be grouped like a phone.
+    rf"66{_GAP}(?:0{_GAP})?(?:[689]\d|2)[\s.-]?\d{{3}}[\s.-]?\d{{4}}|"
     rf"\+\s?\d{{1,3}}(?:{_ABROAD_GAP}\d){{4,9}}{_ABROAD_GAP}\d{{3}}|"
     r"0\d(?P<sep>[ .-])\d\d(?:(?P=sep)\d\d){3}"  # written in pairs
     r")(?!\d)"
@@ -45,7 +47,7 @@ _LINE_ID = re.compile(
 )
 # Thai runs on without spaces (ทัก@name); only a Latin letter before "@" means an email.
 _HANDLE = re.compile(r"(?<![a-z0-9_.])@[a-z0-9][a-z0-9._-]{2,}", re.IGNORECASE)
-_NOT_HANDLE = re.compile(r"\d+k?|bts|mrt|arl", re.IGNORECASE)
+_NOT_HANDLE = re.compile(r"\d+k?(?:-\d+k?)?|bts|mrt|arl", re.IGNORECASE)
 
 
 def _hide_handle(found: re.Match[str]) -> str:
