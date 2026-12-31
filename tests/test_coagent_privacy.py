@@ -202,7 +202,11 @@ def test_posts_saved_before_the_fix_are_read_and_hidden(tmp_path):
         )
     store = Store(path)
     room = store.listings("a")[0]
-    assert (room.price_thb, room.floor, room.areas) == (12_000, 5, {"on nut"})
+    assert (room.price_thb, room.floor, room.areas) == (
+        12_000,
+        5,
+        frozenset({"on nut"}),
+    )
     assert room == store.get("a", 1)
     assert room.project == "Fake Tower [เบอร์ถูกซ่อน]"
     assert "5678" not in handle_text(store, "a", "ดู #1")
