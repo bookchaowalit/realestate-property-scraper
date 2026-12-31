@@ -111,7 +111,8 @@ live with `python -m property.coagent.richmenu install <png>` (needs
 `LINE_CHANNEL_ACCESS_TOKEN`; replaces the old menu).
 
 Tests: `tests/test_coagent_line.py`, `tests/test_coagent_line_webhook.py`,
-`tests/test_coagent_ai.py`, `tests/test_coagent_richmenu.py`.
+`tests/test_coagent_ai.py`, `tests/test_coagent_richmenu.py`,
+`tests/test_coagent_observability.py`.
 
 ## Crawling behaviour (honest)
 
@@ -149,6 +150,11 @@ and exception class only (`property/observability.py`). Init sets
 `max_request_body_size="never"`, tracing off, and `before_send=scrub_event`, which drops
 locals, exception text, request data and breadcrumbs from every event, including
 uncaught crashes. Without a DSN nothing is initialised; `--dry-run` never initialises it.
+
+The LINE OA bot uses the same setup: with `SENTRY_DSN` in its environment, each event it
+fails to handle (`line_event`) or reply it fails to send (`line_reply`) becomes one `error`
+event with the exception class only, never the message text, names, phone numbers or LINE
+user IDs. A failed AI read is only logged, because the bot still answers without it.
 
 ## Boundaries
 

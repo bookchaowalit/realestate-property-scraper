@@ -1,0 +1,6 @@
+# Reviewed OSV-Scanner exceptions. Each entry needs a reason and an expiry.
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-31
+reason = "Pillow ImageMath integer division crash (CVE-2026-137940). No fixed release exists (13.0.0 is the latest). This repository never calls ImageMath and opens no image: property/coagent/richmenu.py only draws the LINE menu picture from its own colours and text. Remove as soon as a fixed Pillow is out."

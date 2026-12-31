@@ -122,7 +122,7 @@ def to_post(
         return None
     text = redact(str(data.get("text") or fallback).strip())[:MAX_TEXT]
     areas = frozenset(a for a in data.get("areas") or [] if a in AREA_NAMES)
-    project = str(data["project"]).strip() or None if data.get("project") else None
+    project = redact(str(data.get("project") or "").strip()) or None
     pets = data.get("pets") if isinstance(data.get("pets"), bool) else None
     bedrooms = _int(data, "bedrooms", positive=False)
     size = _number(data, "size_sqm") or None
