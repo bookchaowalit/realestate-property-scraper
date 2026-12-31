@@ -31,7 +31,7 @@ from typing import Any, Protocol
 from urllib.parse import parse_qs
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Header, Request, Response
 
 from property.coagent import line_ui
 from property.coagent.ai import DEFAULT_MODEL, OpenAIReader, PostReader
@@ -245,6 +245,17 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    def ready(response: Response) -> dict[str, str]:
+        """503 when the posts cannot be read; /health only says that the process runs."""
+        try:
+            db.ping()
+        except sqlite3.Error as error:
+            log.warning("not ready: %s", type(error).__name__)
+            response.status_code = 503
+            return {"status": "not_ready"}
+        return {"status": "ready"}
 
     @app.post("/webhook")
     async def webhook(

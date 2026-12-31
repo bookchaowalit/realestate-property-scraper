@@ -85,6 +85,11 @@ class Store:
             )
         return cursor.rowcount
 
+    def ping(self) -> None:
+        """Raise ``sqlite3.Error`` when the file cannot be read."""
+        with self._lock:
+            self._db.execute("SELECT 1 FROM posts LIMIT 1").fetchone()
+
     def _select(self, owner: str, kind: PostKind) -> list[Post]:
         with self._lock:
             rows = self._db.execute(

@@ -244,6 +244,16 @@ def test_signature():
     assert not valid_signature(SECRET, b"{}", None)
 
 
+def test_readyz_says_when_the_posts_cannot_be_read(store):
+    client = TestClient(create_app(store, SECRET, FakeLine(), FakeAI()))
+    ready = client.get("/readyz")
+    assert (ready.status_code, ready.json()) == (200, {"status": "ready"})
+    store._db.close()
+    gone = client.get("/readyz")
+    assert (gone.status_code, gone.json()) == (503, {"status": "not_ready"})
+    assert client.get("/health").status_code == 200
+
+
 def test_webhook_replies_after_answering(store):
     line = FakeLine()
     client = TestClient(create_app(store, SECRET, line, FakeAI()))
