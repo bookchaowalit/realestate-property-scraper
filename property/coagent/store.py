@@ -84,6 +84,7 @@ class Store:
                 "DELETE FROM posts WHERE created_at < ?", (now - self.keep_seconds,)
             )
         return cursor.rowcount
+
     def ping(self) -> None:
         """Raise ``sqlite3.Error`` when the file cannot be read."""
         with self._lock:
