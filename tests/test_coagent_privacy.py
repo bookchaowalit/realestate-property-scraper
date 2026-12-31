@@ -76,6 +76,34 @@ def test_line_contact_is_hidden(contact):
     assert "ploy" not in text and "fake" not in text
 
 
+@pytest.mark.parametrize("word", ["ทัก", "แอด"])
+def test_handle_right_after_a_thai_word_is_hidden(word):
+    assert redact(f"{word}@fake_ploy ค่ะ") == f"{word}[ไลน์ถูกซ่อน] ค่ะ"
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        "+66 81 234 5678",
+        "+66 2 123 4567",
+        "+65 9123 4567",
+        "081 234 5678",
+        "02 123 4567",
+    ],
+)
+def test_two_phones_side_by_side_are_both_hidden(first):
+    hidden = "[เบอร์ถูกซ่อน]"
+    assert redact(f"{first} 082-345-6789") == f"{hidden} {hidden}"
+
+
+def test_foreign_phone_with_a_group_starting_with_zero():
+    assert redact("+44 20 7946 0958") == "[เบอร์ถูกซ่อน]"
+
+
+def test_numbered_phones_are_hidden():
+    assert redact("1.081-234-5678") == "1.[เบอร์ถูกซ่อน]"
+
+
 def test_phone_given_as_line_id_is_hidden_whole():
     assert not any(c.isdigit() for c in redact("Line: 081 234 5678"))
 
@@ -89,6 +117,10 @@ def test_phone_given_as_line_id_is_hidden_whole():
         "Sukhumvit 66 15000-18000 บาท",
         "Condo The Line Sukhumvit 101",
         "Aspire @Ratchada @BTS ใกล้ @15000",
+        "Aspire @Phrom Phong และ @Phra Khanong",
+        "คอนโด เดอะไลน์ Asoke",
+        "ว่าง 01.02.25 8500 บาท",
+        "ว่าง 15-02-25 12000 บาท",
         "[เบอร์ถูกซ่อน] [ไลน์ถูกซ่อน]",
     ],
 )

@@ -17,10 +17,15 @@ from property.coagent.models import Listing, PostKind, Request
 # Up to three separators may sit between two digits. The last three digits are written
 # together, so a date or opening hours followed by a price is not taken for a number.
 _GAP = r"[\s.()–—-]{0,3}"
+# "01.02.25 8500": a date (or its month and year) and then another number, no phone.
+_DATE = r"(?:0?[1-9][.-](?:0?[1-9]|1[0-2])|(?<=\d[.-])0[1-9])[.-](?:\d{4}|\d{2})\s+\d"
+# Other countries' numbers vary in length: stop where a Thai number starts after a space.
+_ABROAD_GAP = rf"(?!\s+0\d{{1,2}}[\s.-]?\d{{3}}[\s.-]?\d{{3,4}}(?!\d)){_GAP}"
 _PHONE = re.compile(
     r"(?<!\d)(?:"
-    rf"\+\s?\d{{1,3}}(?:{_GAP}\d){{4,9}}{_GAP}\d{{3}}|"  # +66 81..., other countries
-    rf"(?:[0๐]{_GAP}|66)[1-9๑-๙](?:{_GAP}\d){{4,5}}{_GAP}\d{{3}}|"
+    rf"(?:\+\s?66{_GAP}(?:0{_GAP})?|(?!{_DATE})[0๐]{_GAP}|66)"
+    rf"[1-9๑-๙](?:{_GAP}\d){{4,5}}{_GAP}\d{{3}}|"
+    rf"\+\s?\d{{1,3}}(?:{_ABROAD_GAP}\d){{4,9}}{_ABROAD_GAP}\d{{3}}|"
     r"0\d(?P<sep>[ .-])\d\d(?:(?P=sep)\d\d){3}"  # written in pairs
     r")(?!\d)"
 )
@@ -28,25 +33,32 @@ _LINE_URL = re.compile(
     r"(?:https?://)?(?<![a-z])(?:line\.(?:me|naver\.jp)|lin\.ee)/[^\s\u0e00-\u0e7f]+",
     re.IGNORECASE,
 )
-# "The Line" is a condo brand, so there it needs "ID" or a colon to count as a contact.
+# "The Line" (เดอะไลน์) is a condo brand, so there it needs "ID" or a colon to count as a
+# contact.
 _LINE_ID = re.compile(
-    r"(?:(?<![a-z])(?:(?<!the )line|line(?=\s*(?:id(?![a-z])|[:：=])))|ไลน์|ไอดี)"
+    r"(?:(?<![a-z])(?<!the )line|(?<!เดอะ)(?<!เดอะ )ไลน์|ไอดี|"
+    r"(?:(?<![a-z])line|ไลน์)(?=\s*(?:id(?![a-z])|ไอดี|[:：=])))"
     r"(?:[^\w,\n]{0,6}(?:(?:id|oa|official|whats\s?app|wechat)(?![a-z])|"
     r"ไอดี|ไลน์|ส่วนตัว|ได้เลย|ได้ที่|มาที่|ที่|คือ))*"
     r"[^\w,\n]{0,6}\s*[a-z0-9._-]{3,}",
     re.IGNORECASE,
 )
-_HANDLE = re.compile(r"(?<![\w.])@[a-z0-9][a-z0-9._-]{2,}", re.IGNORECASE)
+# Thai runs on without spaces (ทัก@name); only a Latin letter before "@" means an email.
+_HANDLE = re.compile(r"(?<![a-z0-9_.])@[a-z0-9][a-z0-9._-]{2,}", re.IGNORECASE)
 _NOT_HANDLE = re.compile(r"\d+k?|bts|mrt|arl", re.IGNORECASE)
 
 
 def _hide_handle(found: re.Match[str]) -> str:
     """Hide a bare ``@name``, but keep "@Ratchada" (a place) and "@15000" (a price)."""
     name = found.group(0)[1:].rstrip("._-")
-    if _NOT_HANDLE.fullmatch(name) or any(
-        p and p.fullmatch(name) for p in _AREA_PATTERNS.values()
-    ):
+    if _NOT_HANDLE.fullmatch(name):
         return found.group(0)
+    start = found.start() + 1
+    for pattern in _AREA_PATTERNS.values():
+        # Look past the first word: a place can have two ("@Phrom Phong").
+        place = pattern.match(found.string, start) if pattern else None
+        if place and place.end() >= start + len(name):
+            return found.group(0)
     return "[ไลน์ถูกซ่อน]"
 
 
